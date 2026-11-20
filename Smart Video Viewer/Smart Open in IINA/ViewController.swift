@@ -1,10 +1,3 @@
-//
-//  ViewController.swift
-//  Smart Open in IINA
-//
-//  Maintained by the Smart Video Viewer contributors.
-//
-
 import Cocoa
 import SafariServices
 import SwiftUI

@@ -1,10 +1,3 @@
-//
-//  SafariWebExtensionHandler.swift
-//  Smart Open in IINA Extension
-//
-//  Maintained by the Smart Video Viewer contributors.
-//
-
 import SafariServices
 import AppKit
 
