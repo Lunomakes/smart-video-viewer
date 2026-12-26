@@ -51,13 +51,39 @@ if (args[0] === '--artifact') {
 } else if (args[0] === '--history') {
   const revisions = args.slice(1);
   if (!revisions.length) throw new Error('Pass explicit branch/tag revisions to audit.');
-  const entries = execFileSync('git', ['rev-list', '--objects', ...revisions], { cwd: root, encoding: 'utf8' }).trim().split('\n');
-  for (const entry of entries) {
-    const [oid] = entry.split(' ');
-    if (execFileSync('git', ['cat-file', '-t', oid], { cwd: root, encoding: 'utf8' }).trim() === 'blob') {
-      inspect(`history blob ${oid.slice(0, 12)}`, execFileSync('git', ['cat-file', 'blob', oid], { cwd: root, maxBuffer: Infinity }));
+  const git = (args, input) => execFileSync('git', args, { cwd: root, input, maxBuffer: Infinity });
+  const ids = git(['rev-list', '--objects', '--no-object-names', ...revisions]);
+  const objects = git(['cat-file', '--batch-check'], ids).toString().trimEnd();
+  let batch = [], bytes = 0;
+  function flush() {
+    if (!batch.length) return;
+    const data = git(['cat-file', '--batch'], batch.map(({ oid }) => oid + '\n').join(''));
+    let offset = 0;
+    for (const { oid, size } of batch) {
+      const header = `${oid} blob ${size}\n`;
+      const start = offset + header.length, end = start + size;
+      if (data.toString('utf8', offset, start) !== header || data[end] !== 10) {
+        throw new Error(`Invalid batch response for ${oid}`);
+      }
+      inspect(`history blob ${oid.slice(0, 12)}`, data.subarray(start, end));
+      offset = end + 1;
     }
+    if (offset !== data.length) throw new Error('Unexpected trailing batch data');
+    batch = [];
+    bytes = 0;
   }
+  // Bound buffered payloads while still accepting a single oversized blob.
+  for (const row of objects ? objects.split('\n') : []) {
+    const match = /^([a-f0-9]+) (blob|tree|commit|tag) (\d+)$/.exec(row);
+    if (!match) throw new Error('Invalid Git object metadata');
+    const [, oid, type, length] = match;
+    if (type !== 'blob') continue;
+    const size = Number(length);
+    if (bytes + size > 1024 * 1024 || batch.length >= 512) flush();
+    batch.push({ oid, size });
+    bytes += size;
+  }
+  flush();
 } else {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root }).toString().split('\0').filter(Boolean);
   for (const file of tracked) inspect(file, readFileSync(path.join(root, file)));
